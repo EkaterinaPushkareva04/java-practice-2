@@ -1,0 +1,136 @@
+Задание 9.1: Sealed-классы
+
+Выполненные команды:
+
+jshell> sealed interface Shape permits Circle, Square {}
+jshell> record Circle(double r) implements Shape {}
+jshell> record Square(double side) implements Shape {}
+jshell> Shape s = new Circle(5)
+jshell> s instanceof Circle c ? "Круг r=" + c.r() : "Не круг"
+
+Результат: "Круг r=5.0"
+
+Вопрос: Попробуйте создать record Triangle(double a) implements Shape {}
+Что произойдёт: Ошибка компиляции
+
+Текст ошибки: "Triangle is not allowed in the sealed hierarchy"
+
+Почему: Sealed interface Shape объявлен с permits Circle, Square.
+Это означает, что только Circle и Square могут наследовать Shape.
+Triangle не указан в permits, поэтому компилятор не позволяет его создать.
+
+Как исправить: Добавить Triangle в permits
+sealed interface Shape permits Circle, Square, Triangle {}
+
+Задание 9.2: Цепочка лямбд
+
+Выполненные команды:
+
+jshell> import java.util.function.*
+jshell> Function<String, String> trim = String::trim
+jshell> Function<String, String> upper = String::toUpperCase
+jshell> Function<String, String> exclaim = s -> s + "!"
+jshell> var pipeline1 = trim.andThen(upper).andThen(exclaim)
+jshell> var pipeline2 = exclaim.compose(upper).compose(trim)
+jshell> pipeline1.apply("  hello world  ")
+jshell> pipeline2.apply("  hello world  ")
+
+Результат:
+pipeline1.apply("  hello world  ") -> "HELLO WORLD!"
+pipeline2.apply("  hello world  ") -> "HELLO WORLD!"
+
+Вопрос: Дают ли andThen() и compose() одинаковый результат в данном случае?
+Ответ: ДА, результат одинаковый.
+
+Причина: Порядок применения функций одинаковый:
+- pipeline1: trim -> upper -> exclaim
+- pipeline2: trim -> upper -> exclaim (compose применяет функции в обратном порядке, но запись зеркальная)
+
+Вопрос: В каком случае результаты будут различаться?
+Ответ: Когда функции не коммутируют, то есть когда важен порядок выполнения.
+
+Пример, где результаты РАЗНЫЕ:
+
+jshell> Function<String, String> addPrefix = s -> "PRE_" + s;
+jshell> Function<String, String> addSuffix = s -> s + "_SUF";
+
+jshell> addPrefix.andThen(addSuffix).apply("text")
+"PRE_text_SUF"
+
+jshell> addPrefix.compose(addSuffix).apply("text")
+"PRE_text_SUF"  // здесь одинаково
+
+НО с другими функциями:
+
+jshell> Function<String, String> f = s -> s + "|f";
+jshell> Function<String, String> g = s -> s + "|g";
+
+jshell> f.andThen(g).apply("x")
+"x|f|g"
+
+jshell> f.compose(g).apply("x")
+"x|g|f"
+
+Разница: andThen применяет f потом g, compose применяет g потом f.
+
+Общее правило:
+- andThen(f, g) = g(f(x))
+- compose(f, g) = f(g(x))
+
+В данном примере с trim, upper, exclaim результат одинаковый, потому что:
+trim -> upper -> exclaim и другой порядок дал бы другой результат.
+
+Задание 9.3: Сравнение EnumSet и HashSet
+
+Выполненные команды:
+
+jshell> enum Color { RED, GREEN, BLUE, YELLOW, CYAN, MAGENTA, WHITE, BLACK }
+jshell> var enumSet = java.util.EnumSet.of(Color.RED, Color.GREEN, Color.BLUE)
+jshell> var hashSet = new java.util.HashSet<>(java.util.Set.of(Color.RED, Color.GREEN, Color.BLUE))
+jshell> enumSet.contains(Color.RED)
+jshell> hashSet.contains(Color.RED)
+jshell> enumSet.getClass().getSimpleName()
+jshell> hashSet.getClass().getSimpleName()
+
+Результат:
+enumSet.contains(Color.RED) -> true
+hashSet.contains(Color.RED) -> true
+enumSet.getClass().getSimpleName() -> "RegularEnumSet"
+hashSet.getClass().getSimpleName() -> "HashSet"
+
+Вопрос: Внутренний класс EnumSet называется RegularEnumSet. Почему?
+
+Ответ: RegularEnumSet называется так, потому что он использует обычный (regular) примитивный тип long
+(64 бита) в качестве битовой маски. Каждый бит в этом long соответствует порядковому номеру
+(ordinal()) константы enum:
+- Бит 0 (1 << 0) = первая константа
+- Бит 1 (1 << 1) = вторая константа
+- ...
+- Бит 63 (1 << 63) = 64-я константа
+
+Такой подход даёт максимальную производительность: проверка наличия элемента (contains)
+и добавление/удаление выполняются за O(1) с помощью побитовых операций.
+
+Вопрос: Что произойдёт, если enum будет иметь больше 64 констант?
+
+Ответ: Если в enum больше 64 констант, один long не может вместить все биты.
+В этом случае Java автоматически переключается на другой внутренний класс - JumboEnumSet.
+
+JumboEnumSet:
+- Использует массив long[] (массив 64-битных масок)
+- Длина массива = (numberOfElements + 63) / 64
+- Хранит элементы в нескольких long переменных
+
+Пример:
+Если в enum 100 констант:
+- RegularEnumSet не подойдёт (нужно 100 бит, а есть только 64)
+- JumboEnumSet создаст массив из 2 long (64 + 36 бит)
+
+Преимущества JumboEnumSet:
+- Может хранить любое количество элементов
+- Всё ещё эффективнее, чем обычный HashSet
+- Операции по-прежнему быстрые (но чуть медленнее RegularEnumSet)
+
+Итог:
+- EnumSet ≤ 64 элемента → RegularEnumSet (один long)
+- EnumSet ≥ 65 элементов → JumboEnumSet (массив long[])
